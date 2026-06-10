@@ -28,11 +28,12 @@ Authors@R: c( person(given="Henrik", family="Singmann",
        person(given="Jochen", family="Voss", role=c("ctb")),
        person(given="Andrew", family="Terry", role=c("ctb")) )
 LazyData: true
-Version: 0.11-5
-RoxygenNote: 6.1.1
+Version: 0.11-6
+RoxygenNote: 7.3.3
 NeedsCompilation: yes
-Packaged: 2022-01-03 19:06:08 UTC; singm
-Author: Henrik Singmann [aut, cre] (<https://orcid.org/0000-0002-4842-3657>),
+Packaged: 2026-06-10 06:39:55 UTC; singmann
+Author: Henrik Singmann [aut, cre] (ORCID:
+    <https://orcid.org/0000-0002-4842-3657>),
   Scott Brown [aut],
   Matthew Gretton [aut],
   Andrew Heathcote [aut],
@@ -41,4 +42,4 @@ Author: Henrik Singmann [aut, cre] (<https://orcid.org/0000-0002-4842-3657>),
   Andrew Terry [ctb]
 Maintainer: Henrik Singmann <singmann@gmail.com>
 Repository: CRAN
-Date/Publication: 2022-01-07 14:02:42 UTC
+Date/Publication: 2026-06-10 09:00:02 UTC
