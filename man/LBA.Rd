@@ -16,7 +16,7 @@ dLBA(
   t0,
   ...,
   st0 = 0,
-  distribution = c("norm", "gamma", "frechet", "lnorm"),
+  distribution = c("norm", "gamma", "frechet", "lnorm", "wald"),
   args.dist = list(),
   silent = FALSE
 )
@@ -29,7 +29,7 @@ pLBA(
   t0,
   ...,
   st0 = 0,
-  distribution = c("norm", "gamma", "frechet", "lnorm"),
+  distribution = c("norm", "gamma", "frechet", "lnorm", "wald"),
   args.dist = list(),
   silent = FALSE
 )
@@ -42,7 +42,7 @@ qLBA(
   t0,
   ...,
   st0 = 0,
-  distribution = c("norm", "gamma", "frechet", "lnorm"),
+  distribution = c("norm", "gamma", "frechet", "lnorm", "wald"),
   args.dist = list(),
   silent = FALSE,
   interval = c(0, 10),
@@ -57,7 +57,7 @@ rLBA(
   t0,
   ...,
   st0 = 0,
-  distribution = c("norm", "gamma", "frechet", "lnorm"),
+  distribution = c("norm", "gamma", "frechet", "lnorm", "wald"),
   args.dist = list(),
   silent = FALSE
 )
@@ -102,9 +102,12 @@ of the list to match the length of \code{rt}). See details.}
 distributed between \code{t0} and \code{t0} + \code{st0}. Default is 0. Can
 be trialwise, and will be recycled to length of \code{rt}.}
 
-\item{distribution}{character specifying the distribution of the drift rate.
-Possible values are \code{c("norm", "gamma", "frechet", "lnorm")}, default
-is \code{"norm"}.}
+\item{distribution}{character specifying the distribution of the finishing
+times of a single accumulator. Possible values are \code{c("norm", "gamma",
+"frechet", "lnorm", "wald")}. The first four are LBA accumulators and refer
+to the distribution of the drift rate. \code{"wald"} is the accumulator of
+the racing diffusion model (see \code{\link{RDM}}). Default is
+\code{"norm"}.}
 
 \item{args.dist}{list of optional further arguments to the distribution
 functions (i.e., \code{posdrift} or \code{robust} for
@@ -128,7 +131,7 @@ predicted probability is calculated individually for each \code{p}.}
 \item{scale_max}{numerical scalar. Value at which maximally predicted RT
 should be calculated if \code{scale_p} is \code{TRUE}.}
 
-\item{n}{desired number of observations (scalar integer).}
+\item{n}{desired number of observations. If `length(n) > 1`, the length is taken to be the number required (as in base R RNGs).}
 }
 \value{
 \code{dLBA} returns the density (PDF), \code{pLBA} returns the
@@ -155,7 +158,7 @@ functions return their values conditional on the accumulator given in the
 response argument winning.
 }
 \details{
-For convenience, all functions (with the exception of \code{rdiffusion})
+For convenience, all functions (with the exception of \code{rLBA})
 allow that the first argument is a \code{data.frame} containing the
 information of the first and second argument in two columns (i.e.,
 \code{rt}/\code{p} and \code{response}). Other columns will be ignored. This
@@ -204,7 +207,7 @@ sum of all accumulators reaches 1. Therefore, \code{qLBA} can only return
 quantiles/RTs for any accumulator up to the maximal probability of that
 accumulator's CDF. This can be obtained by evaluating the CDF at \code{Inf}.
 
-As a conveniece for the user, if \code{scale_p = TRUE} in the call to
+As a convenience for the user, if \code{scale_p = TRUE} in the call to
 \code{qLBA} the desired probabilities are automatically scaled by the maximal
 probability for the corresponding response. Note that this can be slow as the
 maximal probability is calculated separately for each desired probability.
@@ -319,17 +322,19 @@ qLBA(qs*max_p, response = 1, A=0.5, b=1, t0 = 0.5, mean_v=c(2.4, 1.6), sd_v=c(1,
 # (but can be slow as it calculates max_p for each probability separately) 
 qLBA(qs, response = 1, A=0.5, b=1, t0 = 0.5, mean_v=c(2.4, 1.6), sd_v=c(1,1.2), scale_p=TRUE)
 
-# qLBA also accepts a data.frame as first argument:
-t <- data.frame(p = rep(c(0.05, 0.1, 0.66), 2), response = rep(1:2, each = 3))
-#      p response
-# 1 0.05        1
-# 2 0.10        1
-# 3 0.66        1
-# 4 0.05        2
-# 5 0.10        2
-# 6 0.66        2
-qLBA(t, A=0.5, b=1, t0 = 0.5, mean_v=c(2.4, 1.6), sd_v=c(1,1.2))
-
+# qLBA also accepts a data.frame as first argument. This is particularly useful
+# for obtaining predicted RT quantiles for both responses at specific
+# conditional quantiles. To do so, use scale_p=TRUE:
+t <- data.frame(p = rep(c(.1, .5, .9), 2), response = rep(1:2, each = 3))
+t$pred_rt <- qLBA(t, A=0.5, b=1, t0 = 0.5, mean_v=c(2.4, 1.6), sd_v=c(1,1.2), scale_p=TRUE)
+t
+#     p response   pred_rt
+# 1 0.1        1 0.6716606
+# 2 0.5        1 0.7672016
+# 3 0.9        1 0.9569697
+# 4 0.1        2 0.6751672
+# 5 0.5        2 0.7743184
+# 6 0.9        2 0.9805128
 
 ## LBA and diffusion can be used interchangeably:
 rt1 <- rLBA(500, A=0.5, b=1, t0 = 0.5, mean_v=c(2.4, 1.6), sd_v=c(1,1.2))

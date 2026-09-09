@@ -3,7 +3,7 @@
 #' Density, distribution function, quantile function, and random generation for the Ratcliff diffusion model with following parameters: \code{a} (threshold separation), \code{z} (starting point), \code{v} (drift rate), \code{t0} (non-decision time/response time constant), \code{d} (differences in speed of response execution), \code{sv} (inter-trial-variability of drift), \code{st0} (inter-trial-variability of non-decisional components), \code{sz} (inter-trial-variability of relative starting point), and \code{s} (diffusion constant). \strong{Note that the parameterization or defaults of non-decision time variability \code{st0} and diffusion constant \code{s} differ from what is often found in the literature and that the parameterization of \code{z} and \code{sz} have changed compared to previous versions (now absolute and not relative).}
 #'
 #' @param rt a vector of RTs. Or for convenience also a \code{data.frame} with columns \code{rt} and \code{response} (such as returned from \code{rdiffusion} or \code{\link{rLBA}}). See examples.
-#' @param n is a desired number of observations.
+#' @param n desired number of observations. If `length(n) > 1`, the length is taken to be the number required (as in base R RNGs).
 #' @param response character vector. Which response boundary should be tested? Possible values are \code{c("upper", "lower")}, possibly abbreviated and \code{"upper"} being the default. Alternatively, a numeric vector with values 1=lower and 2=upper. For convenience, \code{response} is converted via \code{as.numeric} also allowing factors (see examples). Ignored if the first argument is a \code{data.frame}.
 #' @param p vector of probabilities. Or for convenience also a \code{data.frame} with columns \code{p} and \code{response}. See examples.
 #' 
@@ -14,7 +14,7 @@
 #' @param d differences in speed of response execution (in seconds). Positive values indicate that response execution is faster for responses linked to the upper threshold than for responses linked to the lower threshold. Typical range: -0.1 < \code{d} < 0.1. Default is 0.
 #' @param sz inter-trial-variability of starting point. Range of a uniform distribution with mean \code{z} describing the distribution of actual starting points from specific trials. Values different from 0 can predict fast errors (but can slow computation considerably). Typical range: 0 < \code{sz} < 0.5. Default is 0.
 #' @param sv inter-trial-variability of drift rate. Standard deviation of a normal distribution with mean \code{v} describing the distribution of actual drift rates from specific trials. Values different from 0 can predict slow errors. Typical range: 0 < \code{sv} < 2. Default is 0.
-#' @param st0 inter-trial-variability of non-decisional components. Range of a uniform distribution with mean \code{t0 + st0/2} describing the distribution of actual \code{t0} values across trials. Accounts for response times below \code{t0}. Reduces skew of predicted RT distributions. Values different from 0 can slow computation considerably. Typical range: 0 < \code{st0} < 0.2. Default is 0.
+#' @param st0 inter-trial-variability of non-decisional components. Range of a uniform distribution with mean \code{t0 + st0/2} describing the distribution of actual \code{t0} values across trials. Reduces skew of predicted RT distributions. Values different from 0 can slow computation considerably. Typical range: 0 < \code{st0} < 0.2. Default is 0.
 #' @param s diffusion constant; standard deviation of the random noise of the diffusion process (i.e., within-trial variability), scales \code{a}, \code{v}, and \code{sv}. Needs to be fixed to a constant in most applications. Default is 1. Note that the default used by Ratcliff and in other applications is often 0.1. 
 #' 
 #' @param precision \code{numerical} scalar value. Precision of calculation. Corresponds roughly to the number of decimals of the predicted CDFs that are calculated accurately. Default is 3.
@@ -81,99 +81,6 @@
 #' 
 
 
-# [MG 20150616]
-# In line with LBA, adjust t0 to be the lower bound of the non-decision time distribution rather than the average 
-# Called from prd, drd, rrd 
-recalc_t0 <- function (t0, st0) { t0 <- t0 + st0/2 }
-
-
-prepare_diffusion_parameter <- function(response, 
-                                        a, v, t0, z, d, 
-                                        sz, sv, st0, s, 
-                                        nn, 
-                                        z_absolute = TRUE, 
-                                        stop_on_error) {
-  if(any(missing(a), missing(v), missing(t0))) stop("a, v, and/or t0 must be supplied")
-  if ( (length(s) == 1) & 
-       (length(a) == 1) & 
-       (length(v) == 1) & 
-       (length(t0) == 1) & 
-       (length(z) == 1) & 
-       (length(d) == 1) & 
-       (length(sz) == 1) & 
-       (length(sv) == 1) & 
-       (length(st0) == 1)) {
-    skip_checks <- TRUE
-  } else {
-    skip_checks <- FALSE
-  }
-  
-  # Build parameter matrix  
-  # Convert boundaries to numeric if necessary
-  if (is.character(response)) {
-    response <- match.arg(response, choices=c("upper", "lower"),several.ok = TRUE)
-    numeric_bounds <- ifelse(response == "upper", 2L, 1L)
-  }
-  else {
-    response <- as.numeric(response)
-    if (any(!(response %in% 1:2))) 
-      stop("response needs to be either 'upper', 'lower', or as.numeric(response) %in% 1:2!")
-    numeric_bounds <- as.integer(response)
-  }
-  
-  numeric_bounds <- rep(numeric_bounds, length.out = nn)
-  if (!skip_checks) {
-    # all parameters brought to length of rt
-    s <- rep(s, length.out = nn)
-    a <- rep(a, length.out = nn)
-    v <- rep(v, length.out = nn)
-    t0 <- rep(t0, length.out = nn)
-    z <- rep(z, length.out = nn)
-    d <- rep(d, length.out = nn)
-    sz <- rep(sz, length.out = nn)
-    sv <- rep(sv, length.out = nn)
-    st0 <- rep(st0, length.out = nn)
-  }
-  if (z_absolute) {
-    z <- z/a  # transform z from absolute to relative scale (which is currently required by the C code)
-    sz <- sz/a # transform sz from absolute to relative scale (which is currently required by the C code)
-  }
-  t0 <- recalc_t0 (t0, st0) 
-  
-  # Build parameter matrix (and divide a, v, and sv, by s)
-  params <- cbind (a/s, v/s, t0, d, sz, sv/s, st0, z, numeric_bounds)
-  
-  # Check for illegal parameter values
-  if(ncol(params)<9) stop("Not enough parameters supplied: probable attempt to pass NULL values?")
-  if(!is.numeric(params)) stop("Parameters need to be numeric.")
-  if (any(is.na(params)) || !all(is.finite(params))) {
-    if (stop_on_error) stop("Parameters need to be numeric and finite.")
-  }
-  
-  
-  if (!skip_checks) {
-    parameter_char <- apply(params, 1, paste0, collapse = "\t")
-    parameter_factor <- factor(parameter_char, levels = unique(parameter_char))
-    parameter_indices <- split(seq_len(nn), f = parameter_factor)
-  } else {
-    if (all(numeric_bounds == 2L) | all(numeric_bounds == 1L)) {
-      parameter_indices <- list(
-        seq_len(nn)
-      )
-    } else {
-      parameter_indices <- list(
-        seq_len(nn)[numeric_bounds == 2L], 
-        seq_len(nn)[numeric_bounds == 1L]
-      )  
-    }
-  }
-  list(
-    params = params
-    , parameter_indices = parameter_indices
-  )
-}
-
-
 #' @rdname Diffusion
 #' @export
 ddiffusion <- function (rt, response = "upper", 
@@ -237,19 +144,21 @@ pdiffusion <- function (rt, response = "upper",
   if (use_precise) {
     for (i in seq_len(length(pars$parameter_indices))) {
       ok_rows <- pars$parameter_indices[[i]]
-      pvalues[ok_rows] <- p_precise_fastdm (rt[ok_rows], 
-                                        pars$params[ok_rows[1],1:8], 
-                                        precision, 
-                                        pars$params[ok_rows[1],9], 
+      ok_rows <- ok_rows[order(rt[ok_rows])]
+      pvalues[ok_rows] <- p_precise_fastdm (rt[ok_rows],
+                                        pars$params[ok_rows[1],1:8],
+                                        precision,
+                                        pars$params[ok_rows[1],9],
                                         stop_on_error)
     }
   } else {
     for (i in seq_len(length(pars$parameter_indices))) {
       ok_rows <- pars$parameter_indices[[i]]
-      pvalues[ok_rows] <- p_fastdm (rt[ok_rows], 
-                                pars$params[ok_rows[1],1:8], 
-                                precision, 
-                                pars$params[ok_rows[1],9], 
+      ok_rows <- ok_rows[order(rt[ok_rows])]
+      pvalues[ok_rows] <- p_fastdm (rt[ok_rows],
+                                pars$params[ok_rows[1],1:8],
+                                precision,
+                                pars$params[ok_rows[1],9],
                                 stop_on_error)
     }
   }
@@ -323,7 +232,7 @@ qdiffusion <- function (p, response = "upper",
     if (tmp$objective > max_diff) {
       tmp <- do.call(optimize, args = 
                        c(f = inv_cdf_diffusion, 
-                         interval = list(c(max(interval[1], t0), interval[2])), 
+                         interval = list(c(max(interval[1], t0[op[i]]), interval[2])), 
                          response=response[op[i]], 
                          a=a[op[i]], v=v[op[i]], t0=t0[op[i]], z=z[op[i]], d=d[op[i]], sz=sz[op[i]], 
                          sv=sv[op[i]], st0=st0[op[i]], s=s[op[i]], 
@@ -334,7 +243,7 @@ qdiffusion <- function (p, response = "upper",
     if (tmp$objective > max_diff) {
       tmp <- do.call(optimize, args = 
                        c(f=inv_cdf_diffusion, 
-                         interval = list(c(max(interval[1], t0),max(interval)/2)), 
+                         interval = list(c(max(interval[1], t0[op[i]]),max(interval)/2)), 
                          response=response[op[i]], a=a[op[i]], v=v[op[i]], t0=t0[op[i]], 
                          z=z[op[i]], d=d[op[i]], sz=sz[op[i]], sv=sv[op[i]], 
                          st0=st0[op[i]], s=s[op[i]], precision=precision, 
@@ -345,7 +254,7 @@ qdiffusion <- function (p, response = "upper",
       try({
         uni_tmp <- do.call(uniroot, args = 
                              c(f=inv_cdf_diffusion, 
-                               interval = list(c(max(interval[1], t0), interval[2])), 
+                               interval = list(c(max(interval[1], t0[op[i]]), interval[2])), 
                                response=response[op[i]], 
                                a=a[op[i]], v=v[op[i]], t0=t0[op[i]], z=z[op[i]], d=d[op[i]], 
                                sz=sz[op[i]], sv=sv[op[i]], st0=st0[op[i]], 
@@ -380,6 +289,7 @@ rdiffusion <- function (n,
 {
   if(any(missing(a), missing(v), missing(t0))) stop("a, v, and/or t0 must be supplied")
   method <- match.arg(method)
+  if (length(n) > 1) n <- length(n)
   
   if (method == "fastdm") {
     pars <- prepare_diffusion_parameter(response = 1L, 
@@ -437,10 +347,8 @@ rdiffusion <- function (n,
     randBounds <- vector("numeric",length=n)
     
     #uniques <- unique(params)
-    parameter_char <- apply(params, 1, paste0, collapse = "\t")
-    parameter_factor <- factor(parameter_char, levels = unique(parameter_char))
-    parameter_indices <- split(seq_len(n), f = parameter_factor)
-    
+    parameter_indices <- group_parameters(params, n)
+
     for (i in seq_len(length(parameter_indices))) {
       ok_rows <- parameter_indices[[i]]
       
@@ -462,15 +370,6 @@ rdiffusion <- function (n,
       
       unif_variates_u <- unif_variates[sel_u]
       unif_variates_l <- 1-unif_variates[sel_l]
-      
-      qdiffusion(p = unif_variates_u, response = "upper", 
-                 a = a[ok_rows[1]], v = v[ok_rows[1]], 
-                 t0 = t0[ok_rows[1]], z = z[ok_rows[1]], 
-                 d = d[ok_rows[1]], sz = sz[ok_rows[1]], 
-                 sv = sv[ok_rows[1]], st0 = st0[ok_rows[1]], 
-                 s = s[ok_rows[1]], precision = precision, 
-                 maxt = maxt, interval = interval, 
-                 scale_p = FALSE)
       
       randRTs[ok_rows[sel_u]] <- 
         qdiffusion(p = unif_variates_u, response = "upper", 
@@ -496,3 +395,109 @@ rdiffusion <- function (n,
     return(data.frame(rt = randRTs, response))
   }
 }
+
+# internal functions below to not mess with exporting:
+
+# [MG 20150616]
+# In line with LBA, adjust t0 to be the lower bound of the non-decision time distribution rather than the average 
+# Called from prd, drd, rrd 
+recalc_t0 <- function (t0, st0) { t0 <- t0 + st0/2 }
+
+prepare_diffusion_parameter <- function(response,
+                                        a, v, t0, z, d,
+                                        sz, sv, st0, s, 
+                                        nn, 
+                                        z_absolute = TRUE, 
+                                        stop_on_error) {
+  if(any(missing(a), missing(v), missing(t0))) stop("a, v, and/or t0 must be supplied")
+  if ( (length(s) == 1) & 
+       (length(a) == 1) & 
+       (length(v) == 1) & 
+       (length(t0) == 1) & 
+       (length(z) == 1) & 
+       (length(d) == 1) & 
+       (length(sz) == 1) & 
+       (length(sv) == 1) & 
+       (length(st0) == 1)) {
+    skip_checks <- TRUE
+  } else {
+    skip_checks <- FALSE
+  }
+  
+  # Build parameter matrix  
+  # Convert boundaries to numeric if necessary
+  if (is.character(response)) {
+    response <- match.arg(response, choices=c("upper", "lower"),several.ok = TRUE)
+    numeric_bounds <- ifelse(response == "upper", 2L, 1L)
+  }
+  else {
+    response <- as.numeric(response)
+    if (any(!(response %in% 1:2))) 
+      stop("response needs to be either 'upper', 'lower', or as.numeric(response) %in% 1:2!")
+    numeric_bounds <- as.integer(response)
+  }
+  
+  numeric_bounds <- rep(numeric_bounds, length.out = nn)
+  if (!skip_checks) {
+    # all parameters brought to length of rt
+    s <- rep(s, length.out = nn)
+    a <- rep(a, length.out = nn)
+    v <- rep(v, length.out = nn)
+    t0 <- rep(t0, length.out = nn)
+    z <- rep(z, length.out = nn)
+    d <- rep(d, length.out = nn)
+    sz <- rep(sz, length.out = nn)
+    sv <- rep(sv, length.out = nn)
+    st0 <- rep(st0, length.out = nn)
+  }
+  if (z_absolute) {
+    z <- z/a  # transform z from absolute to relative scale (which is currently required by the C code)
+    sz <- sz/a # transform sz from absolute to relative scale (which is currently required by the C code)
+  }
+  t0 <- recalc_t0 (t0, st0) 
+  
+  # Build parameter matrix (and divide a, v, and sv, by s)
+  params <- cbind (a/s, v/s, t0, d, sz, sv/s, st0, z, numeric_bounds)
+  
+  # Check for illegal parameter values
+  if(ncol(params)<9) stop("Not enough parameters supplied: probable attempt to pass NULL values?")
+  if(!is.numeric(params)) stop("Parameters need to be numeric.")
+  if (any(is.na(params)) || !all(is.finite(params))) {
+    if (stop_on_error) stop("Parameters need to be numeric and finite.")
+  }
+  
+  
+  if (!skip_checks) {
+    parameter_indices <- group_parameters(params, nn)
+  } else {
+    if (all(numeric_bounds == 2L) | all(numeric_bounds == 1L)) {
+      parameter_indices <- list(
+        seq_len(nn)
+      )
+    } else {
+      parameter_indices <- list(
+        seq_len(nn)[numeric_bounds == 2L], 
+        seq_len(nn)[numeric_bounds == 1L]
+      )  
+    }
+  }
+  list(
+    params = params
+    , parameter_indices = parameter_indices
+  )
+}
+
+group_parameters <- function(params, nn) {
+  if (nn == 1L || anyNA(params)) {
+    parameter_char <- do.call(paste, c(as.data.frame(params), sep = "\t"))
+    parameter_factor <- factor(parameter_char, levels = unique(parameter_char))
+    return(split(seq_len(nn), f = parameter_factor))
+  }
+  p <- signif(params, 15)
+  o <- do.call(order, as.data.frame(p))
+  ps <- p[o, , drop = FALSE]
+  differs <- rowSums(ps[-1L, , drop = FALSE] != ps[-nn, , drop = FALSE]) > 0
+  idx <- split(o, cumsum(c(TRUE, differs)))
+  idx[order(vapply(idx, min, integer(1)))]
+}
+
